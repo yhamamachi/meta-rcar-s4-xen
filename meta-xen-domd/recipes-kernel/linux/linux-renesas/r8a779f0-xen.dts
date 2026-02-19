@@ -1,0 +1,124 @@
+/* Make sure Xen console is enabled. */
+&scif3	{
+	status = "okay";
+};
+
+&gic {
+	#address-cells = <2>;
+	#size-cells = <2>;
+	ranges;
+
+	gic_its: msi-controller@f1040000 {
+		compatible = "arm,gic-v3-its";
+		msi-controller;
+		#msi-cells = <1>;
+		reg = <0x0 0xf1040000 0 0x20000>;
+	};
+};
+
+&ipmmu_mm {
+	status = "okay";
+};
+&ipmmu_hc {
+	status = "okay";
+};
+&ipmmu_rt0 {
+	status = "okay";
+};
+&ipmmu_rt1 {
+	status = "okay";
+};
+&ipmmu_ds0{
+	status = "okay";
+};
+
+&rswitch {
+	iommus = <&ipmmu_hc 0>, <&ipmmu_hc 16>;
+};
+
+&mmc0 {
+	iommus = <&ipmmu_ds0 32>;
+};
+
+&pciec0 {
+	iommus = <&ipmmu_hc 32>;
+	msi-map = <0x0 &gic_its 0x0 0x1000>;
+	interrupt-map = <0 0 0 1 &gic 0 0 GIC_SPI 449 IRQ_TYPE_LEVEL_HIGH
+					0 0 0 2 &gic 0 0 GIC_SPI 449 IRQ_TYPE_LEVEL_HIGH
+					0 0 0 3 &gic 0 0 GIC_SPI 449 IRQ_TYPE_LEVEL_HIGH
+					0 0 0 4 &gic 0 0 GIC_SPI 449 IRQ_TYPE_LEVEL_HIGH>;
+	iommu-map = <0x000 &ipmmu_hc 32 0x1>,
+		    <0x100 &ipmmu_hc 33 0x1>,
+		    <0x101 &ipmmu_hc 34 0x1>,
+		    <0x102 &ipmmu_hc 35 0x10>,
+		    <0x280 &ipmmu_hc 36 0x1>;
+};
+
+&pciec1 {
+	iommus = <&ipmmu_hc 48>;
+	msi-map = <0x0 &gic_its 0x0 0x1000>;
+	interrupt-map = <0 0 0 1 &gic 0 0 GIC_SPI 456 IRQ_TYPE_LEVEL_HIGH
+					0 0 0 2 &gic 0 0 GIC_SPI 456 IRQ_TYPE_LEVEL_HIGH
+					0 0 0 3 &gic 0 0 GIC_SPI 456 IRQ_TYPE_LEVEL_HIGH
+					0 0 0 4 &gic 0 0 GIC_SPI 456 IRQ_TYPE_LEVEL_HIGH>;
+	iommu-map = <0x000 &ipmmu_hc 48 0x1>,
+		    <0x100 &ipmmu_hc 49 0x1>,
+		    <0x101 &ipmmu_hc 50 0x1>,
+		    <0x102 &ipmmu_hc 51 0x10>,
+		    <0x280 &ipmmu_hc 52 0x1>;
+};
+
+&ufs {
+	status = "okay";
+	iommus = <&ipmmu_hc 15>;
+	xen,passthrough;
+};
+
+/delete-node/ &pciec0_ep;
+/delete-node/ &pciec1_ep;
+
+&dmac0			{ xen,passthrough; };
+&dmac1			{ xen,passthrough; };
+&gpio0			{ xen,passthrough; };
+&gpio1			{ xen,passthrough; };
+&gpio2			{ xen,passthrough; };
+&gpio3			{ xen,passthrough; };
+&i2c4			{ xen,passthrough; };
+&mmc0			{ xen,passthrough; };
+&pciec0			{ xen,passthrough; };
+&scif0			{ xen,passthrough; };
+&hscif1			{ xen,passthrough; };
+&rswitch		{ xen,passthrough; };
+&tsc			{ xen,passthrough; };
+
+&soc {
+	rswitch_osid1 {
+		xen,passthrough;
+		iommus = <&ipmmu_hc 1>;
+	};
+	rswitch_osid2 {
+		xen,passthrough;
+		iommus = <&ipmmu_hc 2>;
+	};
+	rswitch_osid3 {
+		xen,passthrough;
+		iommus = <&ipmmu_hc 3>;
+	};
+	rswitch_osid4 {
+		xen,passthrough;
+		iommus = <&ipmmu_hc 4>;
+	};
+	rswitch_osid5 {
+		xen,passthrough;
+		iommus = <&ipmmu_hc 5>;
+	};
+	rswitch_osid6 {
+		xen,passthrough;
+		iommus = <&ipmmu_hc 6>;
+	};
+	rswitch_osid7 {
+		xen,passthrough;
+		iommus = <&ipmmu_hc 7>;
+	};
+};
+

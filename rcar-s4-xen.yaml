@@ -1,0 +1,352 @@
+desc: "Xen-Troops development setup for Renesas RCAR Gen4 hardware"
+min_ver: "0.20"
+
+variables:
+  YOCTOS_WORK_DIR: "yocto-%{MACHINE}"
+  DOM0_BUILD_DIR: "build-dom0"
+  DOMD_BUILD_DIR: "build-domd"
+  DOMU_BUILD_DIR: "build-domu"
+  XT_DOMD_DTB_NAME: "%{SOC_FAMILY}-%{MACHINE}-domd.dtb"
+  XT_DOMU_DTB_NAME: "%{SOC_FAMILY}-%{MACHINE}-domu.dtb"
+  XT_XEN_DTB_NAME: "%{SOC_FAMILY}-%{MACHINE}-xen.dtb"
+  XT_GENERIC_DOMU_TAG: ""
+  XT_DOMD_CONFIG_NAME: "domd-%{MACHINE}.cfg"
+  XT_DOMU_CONFIG_NAME: "domu-%{MACHINE}.cfg"
+  # Android related
+  ANDROID_KERNEL_DIR: "android_kernel"
+  DOMA_DIR: "android"
+  XT_DOMA_TAG: ""
+  XT_DOMA_DTB_NAME: ""
+  XT_DOMA_KERNEL_EXTRA_MODULES: ""
+  XT_DOMA_SOURCE_GROUP: ""
+  XT_DOMA_CONFIG_NAME: "doma-virtio.cfg"
+  ANDROID_KERNEL_BUILD_CONFIG: "//common-modules/xen-virtual-device:xen_virtual_device_aarch64_dist"
+  ANDROID_KERNEL_DEPLOY_DIR: "out/deploy/common-modules/xen-virtual-device/xen_virtual_device_aarch64"
+  ANDROID_DEVICE: "xenvm_trout_arm64"
+  ANDROID_LUNCH_TARGET: "aosp_xenvm_trout_arm64-trunk_staging-userdebug"
+
+common_data:
+  # Sources used by all yocto-based domains
+  sources: &COMMON_SOURCES
+    - type: git
+      url: "git://git.yoctoproject.org/poky"
+      rev: scarthgap
+    - type: git
+      url: "git://git.openembedded.org/meta-openembedded"
+      rev: scarthgap
+    - type: git
+      url: "git://git.yoctoproject.org/meta-virtualization"
+      rev: scarthgap
+    - type: git
+      url: "https://github.com/xen-troops/meta-xt-common.git"
+      rev: master
+
+  # Common configuration options for all yocto-based domains
+  conf: &COMMON_CONF
+    - [DL_DIR, "${TOPDIR}/../common_data/downloads"]
+
+    # Skip warning about missing "virtualization" distro feature
+    - [SKIP_META_VIRT_SANITY_CHECK, "1"]
+
+    # Use hypervisor console on all guests
+    - [SERIAL_CONSOLES, "115200;hvc0"]
+
+    # Remove features that we are not using
+    - [DISTRO_FEATURES:remove, "x11 gtk gobject-introspection-data wifi nfc
+            bluetooth irda zeroconf 3g sysvinit acl alsa argp pcmcia usbgadget
+            usbhost  ptest multiarch  vulkan sysvinit pulseaudio"]
+
+    - [PREFERRED_VERSION_xen-tools, "4.19.0+git%"]
+    - [PREFERRED_VERSION_xen, "4.19.0+git%"]
+
+    # Specify the linux kernel version
+    - [PREFERRED_VERSION_linux-renesas, "6.12%"]
+    - [LINUXLIBCVERSION, "6.12%"]
+
+  # Conf options for domain that are built used renesas layer
+  domd_domu_conf: &DOMD_DOMU_CONF
+    - [MACHINE, "%{MACHINE}"]
+    - [SOC_FAMILY, "%{SOC_FAMILY}"]
+
+    # Add systemd configuration
+    - [INIT_MANAGER, "systemd"]
+    - [DISTRO_FEATURES:append, " usrmerge"]
+    - [TRO_FEATURES:remove:xen-tools, "systemd"]
+    #- [VIRTUAL-RUNTIME_init_manager, "systemd"]
+
+    # add the static lib to SDK toolchain
+    - [SDKIMAGE_FEATURES:append, " staticdev-pkgs"]
+
+    # Add for gstreamer plugins ugly
+    - [LICENSE_FLAGS_ACCEPTED, "commercial"]
+
+    # Add Capacity Aware migration Strategy (CAS)
+    - [MACHINE_FEATURES:append, " cas"]
+
+    # Remove ptest to reduce the build time
+    - [DISTRO_FEATURES:remove, "ptest"]
+
+    # Generate ext4 image files
+    - [IMAGE_FSTYPES:append, " ext4"]
+
+    - [PACKAGECONFIG:remove, "perf"]
+    - [PACKAGECONFIG:remove, "tools-profile"]
+    - [RENESAS_EXTRA_IMAGE_FEATURES:remove, "tools-profile"]
+    - [CORE_IMAGE_EXTRA_INSTALL:remove, "perf"]
+    #- [MACHINE_FEATURES:append, " gsx"]
+    - [IMAGE_INSTALL:append, " socat"]
+
+components:
+  dom0:
+    build-dir: "%{YOCTOS_WORK_DIR}"
+    default: true
+    sources:
+      - *COMMON_SOURCES
+    builder:
+      type: yocto
+      work_dir: "%{DOM0_BUILD_DIR}"
+      conf:
+        - *COMMON_CONF
+        - [MACHINE, "generic-armv8-xt"]
+        - [XT_DOM_NAME, "dom0"]
+        - [XT_DOMD_CONFIG_NAME, "%{XT_DOMD_CONFIG_NAME}"]
+        - [XT_DOMU_CONFIG_NAME, "%{XT_DOMU_CONFIG_NAME}"]
+        - [XT_DOMD_DTB_NAME, "%{XT_DOMD_DTB_NAME}"]
+        - [XT_GUEST_INSTALL, "%{XT_GENERIC_DOMU_TAG} %{XT_DOMA_TAG} domd"]
+
+        # Disable HWDB which quite huge (around 15MB) and is not required at all
+        - [BAD_RECOMMENDATIONS:append, " udev-hwdb"]
+
+        # Enable systemd on dom0
+        - [DISTRO_FEATURES:append, " usrmerge systemd"]
+        - [VIRTUAL-RUNTIME_init_manager, "systemd"]
+
+        # Do not install kernel image to rootfs to decrease initrd size
+        - ["RRECOMMENDS:${KERNEL_PACKAGE_NAME}-base", ""]
+
+
+      layers:
+        - "../meta-virtualization"
+        - "../meta-openembedded/meta-oe"
+        - "../meta-openembedded/meta-filesystems"
+        - "../meta-openembedded/meta-python"
+        - "../meta-openembedded/meta-networking"
+        - "../meta-xt-common/meta-xt-control-domain"
+        - "../meta-xt-common/meta-xt-dom0"
+        - "../meta-xt-common/meta-xt-domx"
+      build_target: core-image-thin-initramfs
+      external_src:
+        domd: "%{YOCTOS_WORK_DIR}/%{DOMD_BUILD_DIR}/tmp/deploy/images/%{MACHINE}/"
+      additional_deps:
+        - "%{DOMD_BUILD_DIR}/tmp/deploy/images/%{MACHINE}/Image"
+      target_images:
+        - "tmp/deploy/images/generic-armv8-xt/Image"
+        - "tmp/deploy/images/generic-armv8-xt/uInitramfs"
+  domd:
+    build-dir: "%{YOCTOS_WORK_DIR}"
+    sources:
+      - *COMMON_SOURCES
+      - type: git
+        url: git://git.yoctoproject.org/meta-selinux
+        rev: scarthgap
+    builder:
+      type: yocto
+      work_dir: "%{DOMD_BUILD_DIR}"
+      conf:
+        - *COMMON_CONF
+        - *DOMD_DOMU_CONF
+        - [XT_DOM_NAME, "domd"]
+        - [XT_DEVICE_TREES, "%{XT_DOMD_DTB_NAME} %{XT_XEN_DTB_NAME} %{XT_DOMA_DTB_NAME}"]
+        - [XT_GUEST_INSTALL, "%{XT_GENERIC_DOMU_TAG} %{XT_DOMA_TAG}"]
+        - [IMAGE_INSTALL:append, " iperf3"]
+        - [IMAGE_INSTALL:append, " smcroute"]
+        - [IMAGE_INSTALL:append, " snort"]
+
+      build_target: core-image-minimal
+      layers:
+        - "../meta-virtualization"
+        - "../meta-selinux"
+        - "../meta-openembedded/meta-oe"
+        - "../meta-openembedded/meta-networking"
+        - "../meta-openembedded/meta-python"
+        - "../meta-openembedded/meta-filesystems"
+        - "../meta-xt-common/meta-xt-domx"
+        - "../meta-xt-common/meta-xt-driver-domain"
+        - "../meta-xt-common/meta-xt-security"
+      target_images:
+        - "tmp/deploy/images/%{MACHINE}/Image"
+        - "tmp/deploy/images/%{MACHINE}/core-image-minimal-%{MACHINE}.rootfs.ext4"
+        - "tmp/deploy/images/%{MACHINE}/bl31-%{MACHINE}.srec"
+        - "tmp/deploy/images/%{MACHINE}/u-boot-elf-%{MACHINE}.srec"
+        - "tmp/deploy/images/%{MACHINE}/xen-%{MACHINE}"
+        - "tmp/deploy/images/%{MACHINE}/xenpolicy-4.19-unstable"
+        - "tmp/deploy/images/%{MACHINE}/%{XT_XEN_DTB_NAME}"
+  domu:
+    build-dir: "%{YOCTOS_WORK_DIR}"
+    sources:
+      - *COMMON_SOURCES
+    builder:
+      type: yocto
+      work_dir: "%{DOMU_BUILD_DIR}"
+      conf:
+        - *COMMON_CONF
+        - *DOMD_DOMU_CONF
+        - [MACHINE, "%{DOMU_MACHINE}"]
+        - [XT_DOM_NAME, "domu"]
+        - [IMAGE_INSTALL:append, " iperf3 "]
+        # and xt-common provides 6.4 already. So we need this bbmask until upgrade to 6.4
+        - [BBMASK:append, " meta-xt-common/meta-xt-domu/recipes-kernel/linux-libc-headers/"]
+        # we have to use opencv 4.1, but meta-oe provides 4.5.5
+        - [BBMASK:append, "  meta-openembedded/meta-oe/recipes-support/opencv"]
+        # we have to use tbb 2020.2 instead of 2021.5 for opencv 4.1
+        - [BBMASK:append, "  meta-openembedded/meta-oe/recipes-support/tbb"]
+
+      layers:
+        - "../meta-openembedded/meta-oe"
+        - "../meta-openembedded/meta-filesystems"
+        - "../meta-openembedded/meta-python"
+        - "../meta-xt-common/meta-xt-domu"
+        - "../meta-xt-common/meta-xt-security"
+      build_target: core-image-minimal
+      target_images:
+        - "tmp/deploy/images/%{DOMU_MACHINE}/Image"
+        - "tmp/deploy/images/%{DOMU_MACHINE}/core-image-minimal-%{DOMU_MACHINE}.rootfs.ext4"
+
+  boot_artifacts:
+    build-dir: "artifacts"
+    builder:
+      type: archive
+      name: "%{MACHINE}-boot-artifacts.tar.bz"
+      items:
+        - "%{YOCTOS_WORK_DIR}/%{DOM0_BUILD_DIR}/tmp/deploy/images/generic-armv8-xt/Image"
+        - "%{YOCTOS_WORK_DIR}/%{DOM0_BUILD_DIR}/tmp/deploy/images/generic-armv8-xt/uInitramfs"
+        - "%{YOCTOS_WORK_DIR}/%{DOMD_BUILD_DIR}/tmp/deploy/images/%{MACHINE}/bl31-%{MACHINE}.srec"
+        - "%{YOCTOS_WORK_DIR}/%{DOMD_BUILD_DIR}/tmp/deploy/images/%{MACHINE}/u-boot-elf-%{MACHINE}.srec"
+        - "%{YOCTOS_WORK_DIR}/%{DOMD_BUILD_DIR}/tmp/deploy/images/%{MACHINE}/xen-%{MACHINE}"
+        - "%{YOCTOS_WORK_DIR}/%{DOMD_BUILD_DIR}/tmp/deploy/images/%{MACHINE}/xenpolicy-4.19-unstable"
+        - "%{YOCTOS_WORK_DIR}/%{DOMD_BUILD_DIR}/tmp/deploy/images/%{MACHINE}/%{XT_XEN_DTB_NAME}"
+
+images:
+  full:
+    type: gpt
+    desc: "Full SD-card/eMMC image"
+    partitions:
+      boot:
+        gpt_type: 21686148-6449-6E6F-744E-656564454649 # BIOS boot partition (kinda...)
+        type: ext4
+        size: 256 MiB
+      domd_rootfs:
+        gpt_type: B921B045-1DF0-41C3-AF44-4C6F280D3FAE # Linux aarch64 root
+        type: raw_image
+        image_path: "%{YOCTOS_WORK_DIR}/build-domd/tmp/deploy/images/%{MACHINE}/core-image-minimal-%{MACHINE}.rootfs.ext4"
+
+parameters:
+  ENABLE_DOMU:
+    desc: "Build generic Yocto-based DomU"
+    "no":
+      default: true
+    "yes":
+      overrides:
+        variables:
+          XT_GENERIC_DOMU_TAG: "domu"
+        components:
+          dom0:
+            builder:
+              additional_deps:
+                - "%{DOMU_BUILD_DIR}/tmp/deploy/images/%{DOMU_MACHINE}/Image"
+              external_src:
+                domu: "%{YOCTOS_WORK_DIR}/%{DOMU_BUILD_DIR}/tmp/deploy/images/%{DOMU_MACHINE}/"
+        images:
+          full:
+            partitions:
+              domu-rootfs:
+                type: raw_image
+                gpt_type: 0FC63DAF-8483-4772-8E79-3D69D8477DE4 # Linux filesystem data
+                image_path: "%{YOCTOS_WORK_DIR}/%{DOMU_BUILD_DIR}/tmp/deploy/images/%{MACHINE}/core-image-minimal-%{MACHINE}.rootfs.ext4"
+# parameters:
+  MACHINE:
+    desc: "RCAR Gen4-based device"
+    "s4sk":
+      default: true
+      overrides:
+        variables:
+          MACHINE: "s4sk"
+          DOMU_MACHINE: "s4sk"
+          SOC_FAMILY: "r8a779f4"
+        components:
+          dom0:
+            builder:
+              layers:
+                - "../meta-rcar-s4"
+          domd:
+            sources:
+              - type: git
+                url: https://github.com/yhamamachi/meta-rcar-s4
+                rev: scarthgap-dev
+            builder:
+              layers:
+                - "../meta-rcar-s4"
+          domu:
+            builder:
+              layers:
+                - "../meta-rcar-s4"
+    "spider":
+      default: true
+      overrides:
+        variables:
+          MACHINE: "spider"
+          DOMU_MACHINE: "spider"
+          SOC_FAMILY: "r8a779f0"
+        components:
+          dom0:
+            builder:
+              layers:
+                - "../meta-rcar-s4"
+          domd:
+            sources:
+              - type: git
+                url: https://github.com/yhamamachi/meta-rcar-s4
+                rev: scarthgap-dev
+            builder:
+              layers:
+                - "../meta-rcar-s4"
+          domu:
+            builder:
+              layers:
+                - "../meta-rcar-s4"
+
+  RCAR_S4_COMMON_CONFIGS:
+    desc: "R-Car S4 Common configs"
+    "yes":
+      default: true
+      overrides:
+        components:
+          dom0:
+            builder:
+              layers:
+                - "../../../meta-xen-dom0"
+                - "../../../meta-xen-domx"
+              external_src:
+                core-image-thin-initramfs: "%{YOCTOS_WORK_DIR}/%{DOMD_BUILD_DIR}/tmp/deploy/images/%{MACHINE}/"
+              conf:
+                - [XT_XEN_DTB_NAME, "%{XT_XEN_DTB_NAME}"]
+          domd:
+            builder:
+              layers:
+                - "../../../meta-xen-domd"
+                - "../../../meta-xen-domx"
+              conf:
+                - [IMAGE_INSTALL:append, " iperf3 htop tcpdump coreutils ethtool"]
+                - [MACHINE_EXTRA_RRECOMMENDS:remove, "linux-fitimage"]
+          domu:
+            builder:
+              layers:
+                - "../meta-openembedded/meta-networking"
+                - "../../../meta-xen-domu"
+              conf:
+                - [IMAGE_INSTALL:append, " iperf3 htop tcpdump libaio coreutils rt-tests ethtool fio"]
+                - [EXTRA_IMAGE_FEATURES:append, " ssh-server-openssh"]
+
+                # Remove unneeded pakcages for DomU
+                - [EXTRA_IMAGEDEPENDS:remove, " arm-trusted-firmware"]
+

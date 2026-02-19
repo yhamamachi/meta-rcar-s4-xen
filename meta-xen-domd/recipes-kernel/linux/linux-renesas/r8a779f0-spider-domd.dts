@@ -1,0 +1,3 @@
+#include "r8a779f0-spider.dts"
+#include "r8a779f0-domd.dts"
+
